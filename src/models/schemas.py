@@ -41,6 +41,22 @@ class ChromaMetadata(BaseModel):
     chunk_index: int = Field(ge=0)
 
 
+class RetrievedDocument(BaseModel):
+    """One programming-knowledge document returned by vector retrieval."""
+
+    document_id: str
+    content: str
+    metadata: ChromaMetadata
+    distance: float | None = None
+
+
+class RetrievalResult(BaseModel):
+    """A normalized retrieval response for one user query."""
+
+    query: str
+    documents: list[RetrievedDocument] = Field(default_factory=list)
+
+
 class ChatMessage(BaseModel):
     """A normalized user or assistant conversation turn."""
 
@@ -57,4 +73,3 @@ class ExecutionResult(BaseModel):
     stderr: str
     exit_code: int
     execution_time_seconds: float = Field(ge=0)
-
