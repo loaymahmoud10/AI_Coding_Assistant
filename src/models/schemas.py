@@ -1,0 +1,60 @@
+"""Pydantic models and enums shared across the application."""
+
+from __future__ import annotations
+
+from enum import Enum
+
+from pydantic import BaseModel, Field
+
+
+class ConversationState(str, Enum):
+    """The allowed states for an active conversation."""
+
+    NORMAL = "normal"
+    AWAITING_FEEDBACK = "awaiting_feedback"
+
+
+class Intent(str, Enum):
+    """Supported user-request routes."""
+
+    EXPLAIN = "explain"
+    GENERATE = "generate"
+
+
+class RelevanceDecision(str, Enum):
+    """Allowed outcomes of retrieved-context evaluation."""
+
+    RELEVANT = "relevant"
+    NOT_RELEVANT = "not_relevant"
+
+
+class ChromaMetadata(BaseModel):
+    """Standard metadata schema required for every Chroma document."""
+
+    source: str
+    origin: str
+    content_type: str
+    language: str
+    framework: str
+    session_id: str
+    created_at: str
+    chunk_index: int = Field(ge=0)
+
+
+class ChatMessage(BaseModel):
+    """A normalized user or assistant conversation turn."""
+
+    role: str
+    content: str
+    session_id: str
+    created_at: str
+
+
+class ExecutionResult(BaseModel):
+    """Structured result returned by the later code-execution service."""
+
+    stdout: str
+    stderr: str
+    exit_code: int
+    execution_time_seconds: float = Field(ge=0)
+
