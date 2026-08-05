@@ -24,6 +24,8 @@ class Settings(BaseModel):
     chunk_size: int = 1000
     chunk_overlap: int = 200
     chroma_path: Path = PROJECT_ROOT / "data" / "chroma"
+    knowledge_collection_name: str = "programming_knowledge"
+    memory_collection_name: str = "conversation_memory"
 
     @field_validator("retrieval_top_k", "chunk_size")
     @classmethod
@@ -63,5 +65,11 @@ def get_settings() -> Settings:
             "chunk_size": os.getenv("CHUNK_SIZE", "1000"),
             "chunk_overlap": os.getenv("CHUNK_OVERLAP", "200"),
             "chroma_path": chroma_path,
+            "knowledge_collection_name": os.getenv(
+                "KNOWLEDGE_COLLECTION_NAME", "programming_knowledge"
+            ),
+            "memory_collection_name": os.getenv(
+                "MEMORY_COLLECTION_NAME", "conversation_memory"
+            ),
         }
     )
