@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.models.schemas import Intent
 from src.services.code_explainer import CodeExplainerService
+from src.services.code_generator import CodeGeneratorService
 
 
 class AssistantRouter:
@@ -12,10 +13,12 @@ class AssistantRouter:
     def __init__(
         self,
         code_explainer: CodeExplainerService | None = None,
+        code_generator: CodeGeneratorService | None = None,
     ) -> None:
-        """Initialize the router with the available explanation service."""
+        """Initialize the router with explanation and generation services."""
 
         self._code_explainer = code_explainer or CodeExplainerService()
+        self._code_generator = code_generator or CodeGeneratorService()
 
     def route(
         self,
@@ -33,8 +36,9 @@ class AssistantRouter:
             )
 
         if intent == Intent.GENERATE:
-            raise NotImplementedError(
-                "Code generation is not available yet."
+            return self._code_generator.generate(
+                user_message=user_message,
+                context=context,
             )
 
         raise ValueError(f"Unsupported intent: {intent!r}")
