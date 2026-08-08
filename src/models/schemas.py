@@ -81,3 +81,8 @@ class MemoryRetrievalResult(BaseModel):
 
     query: str
     messages: list[ChatMessage] = Field(default_factory=list)
+    
+class IntentResult(BaseModel):
+    """Validated result returned by the intent classifier."""
+
+    intent: Intent
