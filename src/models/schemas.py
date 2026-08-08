@@ -28,6 +28,18 @@ class RelevanceDecision(str, Enum):
     NOT_RELEVANT = "not_relevant"
 
 
+class RelevanceResult(BaseModel):
+    """Validated result returned by the relevance evaluator."""
+    
+    decision: RelevanceDecision
+
+class GenerationResult(BaseModel):
+    """Result returned by the generation pipeline."""
+
+    response: str
+    awaiting_feedback: bool = False
+    
+
 class ChromaMetadata(BaseModel):
     """Standard metadata schema required for every Chroma document."""
 
@@ -86,3 +98,9 @@ class IntentResult(BaseModel):
     """Validated result returned by the intent classifier."""
 
     intent: Intent
+    
+class AssistantResponse(BaseModel):
+    """Normalized response returned by the assistant router."""
+
+    content: str
+    awaiting_feedback: bool = False

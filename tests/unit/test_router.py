@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.models.schemas import Intent
+from src.models.schemas import AssistantResponse, GenerationResult, Intent
 from src.services.router import AssistantRouter
 
 
@@ -22,7 +22,10 @@ def test_explain_routes_to_code_explainer() -> None:
         context="numbers = [1, 2, 3]",
     )
 
-    assert result == "This code creates a list."
+    assert result == AssistantResponse(
+        content="This code creates a list.",
+        awaiting_feedback=False,
+    )
 
     code_explainer.explain.assert_called_once_with(
         user_message="Explain this code.",
@@ -30,16 +33,19 @@ def test_explain_routes_to_code_explainer() -> None:
     )
 
 
-def test_generate_routes_to_code_generator() -> None:
-    """GENERATE requests must be sent to the code generator."""
+def test_generate_routes_to_generation_pipeline() -> None:
+    """GENERATE requests must be sent to the generation pipeline."""
 
     code_explainer = Mock()
-    code_generator = Mock()
-    code_generator.generate.return_value = "generated code"
+    generation_pipeline = Mock()
+    generation_pipeline.generate.return_value = GenerationResult(
+        response="generated code",
+        awaiting_feedback=False,
+    )
 
     router = AssistantRouter(
         code_explainer=code_explainer,
-        code_generator=code_generator,
+        generation_pipeline=generation_pipeline,
     )
 
     result = router.route(
@@ -48,11 +54,13 @@ def test_generate_routes_to_code_generator() -> None:
         context="No relevant memory.",
     )
 
-    assert result == "generated code"
+    assert result == AssistantResponse(
+        content="generated code",
+        awaiting_feedback=False,
+    )
 
-    code_generator.generate.assert_called_once_with(
+    generation_pipeline.generate.assert_called_once_with(
         user_message="Write a Python API.",
-        context="No relevant memory.",
     )
 
     code_explainer.explain.assert_not_called()
@@ -73,33 +81,67 @@ def test_router_propagates_explainer_response() -> None:
         user_message="Explain this function.",
     )
 
-    assert result == "The function iterates over the input list."
+    assert result.content == (
+        "The function iterates over the input list."
+    )
+    assert result.awaiting_feedback is False
 
 
 def test_router_propagates_generator_response() -> None:
-    """Return the exact response produced by the generation service."""
+    """Return the exact response produced by the generation pipeline."""
 
-    code_generator = Mock()
-    code_generator.generate.return_value = (
-        "def reverse_string(value):\n"
-        "    return value[::-1]"
+    generation_pipeline = Mock()
+    generation_pipeline.generate.return_value = GenerationResult(
+        response=(
+            "def reverse_string(value):\n"
+            "    return value[::-1]"
+        ),
+        awaiting_feedback=False,
     )
 
-    router = AssistantRouter(code_generator=code_generator)
+    router = AssistantRouter(
+        generation_pipeline=generation_pipeline,
+    )
 
     result = router.route(
         intent=Intent.GENERATE,
         user_message="Write a function to reverse a string.",
     )
 
-    assert result == (
+    assert result.content == (
         "def reverse_string(value):\n"
         "    return value[::-1]"
     )
+    assert result.awaiting_feedback is False
 
-    code_generator.generate.assert_called_once_with(
+    generation_pipeline.generate.assert_called_once_with(
         user_message="Write a function to reverse a string.",
-        context=None,
+    )
+
+
+def test_generate_propagates_feedback_state() -> None:
+    """The router should propagate the pipeline feedback state."""
+
+    generation_pipeline = Mock()
+    generation_pipeline.generate.return_value = GenerationResult(
+        response="Please provide the correct solution.",
+        awaiting_feedback=True,
+    )
+
+    router = AssistantRouter(
+        generation_pipeline=generation_pipeline,
+    )
+
+    result = router.route(
+        intent=Intent.GENERATE,
+        user_message="Write a Rust red-black tree.",
+    )
+
+    assert result.content == "Please provide the correct solution."
+    assert result.awaiting_feedback is True
+
+    generation_pipeline.generate.assert_called_once_with(
+        user_message="Write a Rust red-black tree.",
     )
 
 
@@ -107,11 +149,11 @@ def test_router_rejects_unsupported_intent() -> None:
     """Unsupported intents should raise a validation error."""
 
     code_explainer = Mock()
-    code_generator = Mock()
+    generation_pipeline = Mock()
 
     router = AssistantRouter(
         code_explainer=code_explainer,
-        code_generator=code_generator,
+        generation_pipeline=generation_pipeline,
     )
 
     with pytest.raises(ValueError, match="Unsupported intent"):

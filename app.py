@@ -22,6 +22,9 @@ def initialise_session_state() -> None:
     if "session_id" not in st.session_state:
         st.session_state.session_id = utc_timestamp()
 
+    if "assistant_service" not in st.session_state:
+        st.session_state.assistant_service = AssistantService()
+
 
 def render_configuration_status() -> None:
     """Show user-facing configuration status in the sidebar."""
@@ -87,7 +90,9 @@ def main() -> None:
         st.markdown(prompt)
 
     try:
-        assistant_service = AssistantService()
+        assistant_service: AssistantService = (
+            st.session_state.assistant_service
+        )
 
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):

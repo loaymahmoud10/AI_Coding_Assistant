@@ -1,12 +1,16 @@
-"""Integration tests for the intent classification and routing flow."""
+"""Integration tests for the classifier, router, and generation flows."""
 
 from unittest.mock import Mock
 
 from langchain_core.messages import AIMessage
 
-from src.models.schemas import Intent, IntentResult
+from src.models.schemas import (
+    AssistantResponse,
+    GenerationResult,
+    Intent,
+    IntentResult,
+)
 from src.services.code_explainer import CodeExplainerService
-from src.services.code_generator import CodeGeneratorService
 from src.services.intent_classifier import IntentClassifierService
 from src.services.router import AssistantRouter
 
@@ -21,7 +25,9 @@ def test_explain_request_flows_through_classifier_router_and_explainer() -> None
 
     explainer_llm = Mock()
     explainer_llm.invoke.return_value = AIMessage(
-        content="The function loops through the list and calculates the sum."
+        content=(
+            "The function loops through the list and calculates the sum."
+        )
     )
 
     classifier = IntentClassifierService(
@@ -47,8 +53,12 @@ def test_explain_request_flows_through_classifier_router_and_explainer() -> None
     )
 
     assert intent == Intent.EXPLAIN
-    assert response == (
-        "The function loops through the list and calculates the sum."
+
+    assert response == AssistantResponse(
+        content=(
+            "The function loops through the list and calculates the sum."
+        ),
+        awaiting_feedback=False,
     )
 
     classifier_llm.invoke_structured.assert_called_once()
@@ -56,20 +66,21 @@ def test_explain_request_flows_through_classifier_router_and_explainer() -> None
 
 
 def test_generate_request_flows_through_classifier_router_and_generator() -> None:
-    """A GENERATE request reaches the code generator."""
+    """A GENERATE request reaches the generation pipeline."""
 
     classifier_llm = Mock()
     classifier_llm.invoke_structured.return_value = IntentResult(
         intent=Intent.GENERATE
     )
 
-    generator_llm = Mock()
-    generator_llm.invoke.return_value = AIMessage(
-        content=(
+    generation_pipeline = Mock()
+    generation_pipeline.generate.return_value = GenerationResult(
+        response=(
             "import requests\n\n"
             "def scrape(url):\n"
             "    return requests.get(url).text"
-        )
+        ),
+        awaiting_feedback=False,
     )
 
     explainer_llm = Mock()
@@ -78,17 +89,13 @@ def test_generate_request_flows_through_classifier_router_and_generator() -> Non
         llm_service=classifier_llm,
     )
 
-    generator = CodeGeneratorService(
-        llm_service=generator_llm,
-    )
-
     explainer = CodeExplainerService(
         llm_service=explainer_llm,
     )
 
     router = AssistantRouter(
         code_explainer=explainer,
-        code_generator=generator,
+        generation_pipeline=generation_pipeline,
     )
 
     user_message = "Write a Python web scraper."
@@ -101,12 +108,20 @@ def test_generate_request_flows_through_classifier_router_and_generator() -> Non
     )
 
     assert intent == Intent.GENERATE
-    assert response == (
-        "import requests\n\n"
-        "def scrape(url):\n"
-        "    return requests.get(url).text"
+
+    assert response == AssistantResponse(
+        content=(
+            "import requests\n\n"
+            "def scrape(url):\n"
+            "    return requests.get(url).text"
+        ),
+        awaiting_feedback=False,
     )
 
     classifier_llm.invoke_structured.assert_called_once()
-    generator_llm.invoke.assert_called_once()
+
+    generation_pipeline.generate.assert_called_once_with(
+        user_message=user_message,
+    )
+
     explainer_llm.invoke.assert_not_called()

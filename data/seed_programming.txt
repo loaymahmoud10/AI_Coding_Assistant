@@ -1,0 +1,40 @@
+Python functions
+
+A Python function is defined using the def keyword. Functions can accept
+parameters and return values using the return statement.
+
+Python lists
+
+A list is an ordered, mutable collection. Lists support indexing,
+slicing, append, remove, sort, and other operations.
+
+Merge sort
+
+Merge sort is a divide-and-conquer sorting algorithm. It recursively
+divides a list into smaller halves, sorts the halves, and merges the
+sorted halves. Its average and worst-case time complexity is O(n log n).
+
+FastAPI
+
+FastAPI is a Python web framework for building APIs. Routes can be
+defined using decorators such as @app.get and @app.post.
+
+Example:
+
+from fastapi import FastAPI
+
+app = FastAPI()
+
+@app.get("/users")
+def get_users():
+    return [{"id": 1, "name": "Alice"}]
+
+Python web requests
+
+The requests library can be used to send HTTP requests from Python.
+For example:
+
+import requests
+
+response = requests.get("https://example.com")
+print(response.text)
