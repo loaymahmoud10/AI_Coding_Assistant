@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from src.models.schemas import ChatMessage, ConversationState
+from src.models.schemas import (
+    AssistantResponse,
+    ChatMessage,
+    ConversationState,
+    Intent,
+)
 from src.services.conversation_state import ConversationStateService
 from src.services.feedback_service import FeedbackService
 from src.services.intent_classifier import IntentClassifierService
@@ -46,12 +51,17 @@ class AssistantService:
             message.session_id
         )
 
-        if state == ConversationState.AWAITING_FEEDBACK:
-            return self._process_feedback(message)
-
         intent = self._intent_classifier.classify(
             message.content
         )
+
+        if state == ConversationState.AWAITING_FEEDBACK:
+            if not isinstance(intent, Intent):
+                return self._process_feedback(message)
+
+            self._conversation_state.reset_state(
+                message.session_id
+            )
 
         memory_result = self._memory_service.retrieve_context(
             query=message.content,
@@ -74,9 +84,11 @@ class AssistantService:
                 ConversationState.AWAITING_FEEDBACK,
             )
 
+        response_content = self._format_response(result)
+
         assistant_message = self._create_assistant_message(
             message,
-            result.content,
+            response_content,
         )
 
         self._memory_service.save_turn(assistant_message)
@@ -108,6 +120,58 @@ class AssistantService:
         self._memory_service.save_turn(assistant_message)
 
         return assistant_message
+
+    @staticmethod
+    def _format_response(
+        result: AssistantResponse,
+    ) -> str:
+        """Format the assistant response and optional execution result."""
+
+        if result.execution is None:
+            return result.content
+
+        execution = result.execution
+
+        parts = [
+            result.content,
+            "",
+            "### Execution Result",
+        ]
+
+        if execution.stdout:
+            parts.extend(
+                [
+                    "",
+                    "**Output:**",
+                    "```text",
+                    execution.stdout.rstrip(),
+                    "```",
+                ]
+            )
+
+        if execution.stderr:
+            parts.extend(
+                [
+                    "",
+                    "**Error:**",
+                    "```text",
+                    execution.stderr.rstrip(),
+                    "```",
+                ]
+            )
+
+        parts.extend(
+            [
+                "",
+                f"**Exit code:** `{execution.exit_code}`",
+                (
+                    "**Execution time:** "
+                    f"`{execution.execution_time_seconds:.4f}s`"
+                ),
+            ]
+        )
+
+        return "\n".join(parts)
 
     @staticmethod
     def _create_assistant_message(

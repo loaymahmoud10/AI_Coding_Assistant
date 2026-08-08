@@ -43,6 +43,7 @@ class AssistantRouter:
 
             return AssistantResponse(
                 content=response,
+                execution=None,
                 awaiting_feedback=False,
             )
 
@@ -53,6 +54,7 @@ class AssistantRouter:
 
             return AssistantResponse(
                 content=result.response,
+                execution=result.execution,
                 awaiting_feedback=result.awaiting_feedback,
             )
 

@@ -1,4 +1,4 @@
-"""Unit tests for the RAG-powered generation pipeline."""
+"""Unit tests for the Python-only RAG generation pipeline."""
 
 from unittest.mock import Mock
 
@@ -6,14 +6,18 @@ import pytest
 
 from src.models.schemas import (
     ChromaMetadata,
+    ExecutionResult,
     RelevanceDecision,
     RetrievedDocument,
     RetrievalResult,
 )
+from src.services.code_extractor import ExtractedCode
 from src.services.generation_pipeline import GenerationPipelineService
 
 
-def _retrieved_document(content: str) -> RetrievedDocument:
+def _retrieved_document(
+    content: str,
+) -> RetrievedDocument:
     """Create a minimal retrieved document for pipeline tests."""
 
     return RetrievedDocument(
@@ -33,29 +37,57 @@ def _retrieved_document(content: str) -> RetrievedDocument:
 
 
 def test_relevant_context_reaches_code_generator() -> None:
-    """Relevant retrieved knowledge should be passed to generation."""
+    """Relevant retrieved knowledge should reach generation."""
 
     rag_retriever = Mock()
+
     rag_retriever.retrieve.return_value = RetrievalResult(
         query="Write a FastAPI endpoint.",
         documents=[
-            _retrieved_document("FastAPI endpoint example.")
+            _retrieved_document(
+                "FastAPI endpoint example."
+            )
         ],
     )
 
     relevance_evaluator = Mock()
-    relevance_evaluator.evaluate.return_value = RelevanceDecision.RELEVANT
+
+    relevance_evaluator.evaluate.return_value = (
+        RelevanceDecision.RELEVANT
+    )
 
     code_generator = Mock()
     code_generator.generate.return_value = "generated code"
+
+    code_extractor = Mock()
+
+    code_extractor.extract_with_language.return_value = (
+        ExtractedCode(
+            code="generated code",
+            language="python",
+        )
+    )
+
+    code_executor = Mock()
+
+    code_executor.execute.return_value = ExecutionResult(
+        stdout="",
+        stderr="",
+        exit_code=0,
+        execution_time_seconds=0.01,
+    )
 
     service = GenerationPipelineService(
         rag_retriever=rag_retriever,
         relevance_evaluator=relevance_evaluator,
         code_generator=code_generator,
+        code_extractor=code_extractor,
+        code_executor=code_executor,
     )
 
-    result = service.generate("Write a FastAPI endpoint.")
+    result = service.generate(
+        "Write a FastAPI endpoint."
+    )
 
     assert result.response == "generated code"
     assert result.awaiting_feedback is False
@@ -75,63 +107,127 @@ def test_relevant_context_reaches_code_generator() -> None:
     )
 
 
-def test_not_relevant_context_does_not_reach_code_generator() -> None:
-    """Irrelevant knowledge should prevent code generation."""
+def test_not_relevant_context_still_allows_generation() -> None:
+    """Irrelevant knowledge should not prevent code generation."""
 
     rag_retriever = Mock()
+
     rag_retriever.retrieve.return_value = RetrievalResult(
-        query="Create a React application.",
+        query="Create a Python application.",
         documents=[
-            _retrieved_document("Python file-system utilities.")
+            _retrieved_document(
+                "Python file-system utilities."
+            )
         ],
     )
 
     relevance_evaluator = Mock()
+
     relevance_evaluator.evaluate.return_value = (
         RelevanceDecision.NOT_RELEVANT
     )
 
     code_generator = Mock()
+    code_generator.generate.return_value = "generated code"
+
+    code_extractor = Mock()
+
+    code_extractor.extract_with_language.return_value = (
+        ExtractedCode(
+            code="print('generated')",
+            language="python",
+        )
+    )
+
+    code_executor = Mock()
+
+    code_executor.execute.return_value = ExecutionResult(
+        stdout="generated\n",
+        stderr="",
+        exit_code=0,
+        execution_time_seconds=0.01,
+    )
 
     service = GenerationPipelineService(
         rag_retriever=rag_retriever,
         relevance_evaluator=relevance_evaluator,
         code_generator=code_generator,
+        code_extractor=code_extractor,
+        code_executor=code_executor,
     )
 
-    result = service.generate("Create a React application.")
+    result = service.generate(
+        "Create a Python application."
+    )
 
-    assert "couldn't find relevant knowledge" in result.response
-    assert result.awaiting_feedback is True
+    assert result.response == "generated code"
+    assert result.execution is not None
+    assert result.awaiting_feedback is False
 
-    code_generator.generate.assert_not_called()
+    code_generator.generate.assert_called_once_with(
+        user_message="Create a Python application.",
+        context="No relevant knowledge was found.",
+    )
 
 
-def test_empty_retrieval_does_not_call_relevance_evaluator() -> None:
-    """No retrieved documents should trigger the learning response."""
+def test_empty_retrieval_still_allows_generation() -> None:
+    """Missing knowledge should not prevent code generation."""
 
     rag_retriever = Mock()
+
     rag_retriever.retrieve.return_value = RetrievalResult(
-        query="Create a Rust application.",
+        query="Create a Python application.",
         documents=[],
     )
 
     relevance_evaluator = Mock()
     code_generator = Mock()
 
+    code_generator.generate.return_value = (
+        "```python\n"
+        "print('generated')\n"
+        "```"
+    )
+
+    code_extractor = Mock()
+
+    code_extractor.extract_with_language.return_value = (
+        ExtractedCode(
+            code="print('generated')",
+            language="python",
+        )
+    )
+
+    code_executor = Mock()
+
+    code_executor.execute.return_value = ExecutionResult(
+        stdout="generated\n",
+        stderr="",
+        exit_code=0,
+        execution_time_seconds=0.01,
+    )
+
     service = GenerationPipelineService(
         rag_retriever=rag_retriever,
         relevance_evaluator=relevance_evaluator,
         code_generator=code_generator,
+        code_extractor=code_extractor,
+        code_executor=code_executor,
     )
 
-    result = service.generate("Create a Rust application.")
+    result = service.generate(
+        "Create a Python application."
+    )
 
-    assert "couldn't find relevant knowledge" in result.response
-    assert result.awaiting_feedback is True
+    assert result.execution is not None
+    assert result.awaiting_feedback is False
 
     relevance_evaluator.evaluate.assert_not_called()
-    code_generator.generate.assert_not_called()
+
+    code_generator.generate.assert_called_once_with(
+        user_message="Create a Python application.",
+        context="No relevant knowledge was found.",
+    )
 
 
 def test_empty_user_message_is_rejected() -> None:
@@ -150,3 +246,214 @@ def test_empty_user_message_is_rejected() -> None:
         service.generate("   ")
 
     rag_retriever.retrieve.assert_not_called()
+
+
+def test_generation_extracts_code_before_execution() -> None:
+    """Only executable Python code should reach the executor."""
+
+    rag_retriever = Mock()
+
+    rag_retriever.retrieve.return_value = RetrievalResult(
+        query="Write a Python function.",
+        documents=[
+            _retrieved_document(
+                "Python functions."
+            )
+        ],
+    )
+
+    relevance_evaluator = Mock()
+
+    relevance_evaluator.evaluate.return_value = (
+        RelevanceDecision.RELEVANT
+    )
+
+    code_generator = Mock()
+
+    code_generator.generate.return_value = (
+        "**Python solution**\n\n"
+        "```python\n"
+        'print("Hello from the assistant")\n'
+        "```\n\n"
+        "This prints a greeting."
+    )
+
+    code_executor = Mock()
+
+    code_executor.execute.return_value = ExecutionResult(
+        stdout="Hello from the assistant\n",
+        stderr="",
+        exit_code=0,
+        execution_time_seconds=0.01,
+    )
+
+    code_extractor = Mock()
+
+    code_extractor.extract_with_language.return_value = (
+        ExtractedCode(
+            code='print("Hello from the assistant")',
+            language="python",
+        )
+    )
+
+    service = GenerationPipelineService(
+        rag_retriever=rag_retriever,
+        relevance_evaluator=relevance_evaluator,
+        code_generator=code_generator,
+        code_executor=code_executor,
+        code_extractor=code_extractor,
+    )
+
+    result = service.generate(
+        "Write a Python function."
+    )
+
+    assert result.response == (
+        "**Python solution**\n\n"
+        "```python\n"
+        'print("Hello from the assistant")\n'
+        "```\n\n"
+        "This prints a greeting."
+    )
+
+    assert result.execution is not None
+    assert result.execution.stdout == (
+        "Hello from the assistant\n"
+    )
+
+    code_extractor.extract_with_language.assert_called_once_with(
+        code_generator.generate.return_value
+    )
+
+    code_executor.execute.assert_called_once_with(
+        'print("Hello from the assistant")',
+        language="python",
+    )
+
+
+def test_rust_request_is_rejected_before_rag() -> None:
+    """Rust requests should be rejected before retrieval."""
+
+    rag_retriever = Mock()
+    relevance_evaluator = Mock()
+    code_generator = Mock()
+    code_executor = Mock()
+
+    service = GenerationPipelineService(
+        rag_retriever=rag_retriever,
+        relevance_evaluator=relevance_evaluator,
+        code_generator=code_generator,
+        code_executor=code_executor,
+    )
+
+    result = service.generate(
+        "Write a Rust implementation of a red-black tree."
+    )
+
+    assert result.response == (
+        "This AI coding assistant currently supports "
+        "Python only. The requested language "
+        "(rust) is not supported."
+    )
+
+    assert result.execution is None
+    assert result.awaiting_feedback is False
+
+    rag_retriever.retrieve.assert_not_called()
+    relevance_evaluator.evaluate.assert_not_called()
+    code_generator.generate.assert_not_called()
+    code_executor.execute.assert_not_called()
+
+
+def test_javascript_request_is_rejected_before_rag() -> None:
+    """JavaScript requests should be rejected before retrieval."""
+
+    rag_retriever = Mock()
+    relevance_evaluator = Mock()
+    code_generator = Mock()
+    code_executor = Mock()
+
+    service = GenerationPipelineService(
+        rag_retriever=rag_retriever,
+        relevance_evaluator=relevance_evaluator,
+        code_generator=code_generator,
+        code_executor=code_executor,
+    )
+
+    result = service.generate(
+        "Write a JavaScript function that sorts an array."
+    )
+
+    assert result.response == (
+        "This AI coding assistant currently supports "
+        "Python only. The requested language "
+        "(javascript) is not supported."
+    )
+
+    assert result.execution is None
+    assert result.awaiting_feedback is False
+
+    rag_retriever.retrieve.assert_not_called()
+    relevance_evaluator.evaluate.assert_not_called()
+    code_generator.generate.assert_not_called()
+    code_executor.execute.assert_not_called()
+
+
+def test_non_python_generated_code_is_not_executed() -> None:
+    """Generated non-Python code should never reach the executor."""
+
+    rag_retriever = Mock()
+
+    rag_retriever.retrieve.return_value = RetrievalResult(
+        query="Write a Python sorting function.",
+        documents=[
+            _retrieved_document(
+                "Python sorting examples."
+            )
+        ],
+    )
+
+    relevance_evaluator = Mock()
+
+    relevance_evaluator.evaluate.return_value = (
+        RelevanceDecision.RELEVANT
+    )
+
+    code_generator = Mock()
+
+    code_generator.generate.return_value = (
+        "```rust\n"
+        'fn main() { println!("Hello"); }\n'
+        "```"
+    )
+
+    code_extractor = Mock()
+
+    code_extractor.extract_with_language.return_value = (
+        ExtractedCode(
+            code='fn main() { println!("Hello"); }',
+            language="rust",
+        )
+    )
+
+    code_executor = Mock()
+
+    service = GenerationPipelineService(
+        rag_retriever=rag_retriever,
+        relevance_evaluator=relevance_evaluator,
+        code_generator=code_generator,
+        code_extractor=code_extractor,
+        code_executor=code_executor,
+    )
+
+    result = service.generate(
+        "Write a Python sorting function."
+    )
+
+    assert result.execution is None
+    assert result.awaiting_feedback is False
+
+    assert "Python only" in result.response
+    assert "rust" in result.response
+
+    code_executor.execute.assert_not_called()

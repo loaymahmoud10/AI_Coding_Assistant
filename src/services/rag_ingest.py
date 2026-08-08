@@ -21,10 +21,16 @@ class RagIngestService:
         embeddings_service: EmbeddingsService | None = None,
     ) -> None:
         """Build the ingestion service with reusable dependency boundaries."""
+
         self._settings = settings or get_settings()
-        self._chroma_manager = chroma_manager or ChromaManager(self._settings)
-        self._embeddings_service = embeddings_service or EmbeddingsService(
-            self._settings
+
+        self._chroma_manager = (
+            chroma_manager or ChromaManager(self._settings)
+        )
+
+        self._embeddings_service = (
+            embeddings_service
+            or EmbeddingsService(self._settings)
         )
 
     def ingest_file(
@@ -38,8 +44,11 @@ class RagIngestService:
         session_id: str = "global",
     ) -> int:
         """Load a UTF-8 programming document and add its chunks to Chroma."""
+
         if not file_path.is_file():
-            raise FileNotFoundError(f"Document does not exist: {file_path}")
+            raise FileNotFoundError(
+                f"Document does not exist: {file_path}"
+            )
 
         return self.ingest_text(
             file_path.read_text(encoding="utf-8"),
@@ -62,9 +71,14 @@ class RagIngestService:
         framework: str = "unknown",
         session_id: str = "global",
     ) -> int:
-        """Chunk, embed, and add one programming document to Chroma knowledge."""
+        """Chunk, embed, and add one programming document to Chroma."""
+
         chunks = self._chunk_document(content)
-        embeddings = self._embeddings_service.embed_documents(chunks)
+
+        embeddings = self._embeddings_service.embed_documents(
+            chunks
+        )
+
         metadatas = [
             create_chroma_metadata(
                 source=source,
@@ -77,29 +91,71 @@ class RagIngestService:
             )
             for index in range(len(chunks))
         ]
-        ids = [str(uuid4()) for _ in chunks]
+
+        ids = [
+            str(uuid4())
+            for _ in chunks
+        ]
 
         self._chroma_manager.add_documents(
-            collection=self._chroma_manager.get_knowledge_collection(),
+            collection=(
+                self._chroma_manager.get_knowledge_collection()
+            ),
             ids=ids,
             documents=chunks,
             embeddings=embeddings,
             metadatas=metadatas,
         )
+
         return len(chunks)
 
-    def _chunk_document(self, content: str) -> list[str]:
-        """Split a non-empty document using the configured size and overlap."""
+    def _chunk_document(
+        self,
+        content: str,
+    ) -> list[str]:
+        """Split a non-empty document using configured size and overlap."""
+
         normalized_content = content.strip()
+
         if not normalized_content:
-            raise ValueError("Document content cannot be empty.")
+            raise ValueError(
+                "Document content cannot be empty."
+            )
+
+        chunk_size = self._settings.chunk_size
+        chunk_overlap = self._settings.chunk_overlap
+
+        if chunk_size <= 0:
+            raise ValueError(
+                "Chunk size must be greater than zero."
+            )
+
+        if chunk_overlap < 0:
+            raise ValueError(
+                "Chunk overlap cannot be negative."
+            )
+
+        if chunk_overlap >= chunk_size:
+            raise ValueError(
+                "Chunk overlap must be smaller than chunk size."
+            )
 
         chunks: list[str] = []
         start = 0
+
         while start < len(normalized_content):
-            end = min(start + self._settings.chunk_size, len(normalized_content))
-            chunks.append(normalized_content[start:end])
+            end = min(
+                start + chunk_size,
+                len(normalized_content),
+            )
+
+            chunks.append(
+                normalized_content[start:end]
+            )
+
             if end == len(normalized_content):
                 break
-            start = end - self._settings.chunk_overlap
+
+            start = end - chunk_overlap
+
         return chunks

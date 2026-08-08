@@ -1,8 +1,9 @@
 """Unit tests for the RAG knowledge retriever."""
 
 from __future__ import annotations
-
+import pytest
 from typing import Any
+from unittest.mock import Mock
 
 from src.config.settings import Settings
 from src.services.rag_retriever import RagRetrieverService
@@ -99,3 +100,68 @@ def test_retrieve_returns_an_empty_typed_result_for_empty_chroma_matches() -> No
 
     assert result.documents == []
 
+def test_retrieve_rejects_empty_query() -> None:
+    """Empty retrieval queries should be rejected."""
+
+    embeddings_service = Mock()
+    chroma_manager = Mock()
+
+    service = RagRetrieverService(
+        chroma_manager=chroma_manager,
+        embeddings_service=embeddings_service,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="A non-empty retrieval query is required.",
+    ):
+        service.retrieve("   ")
+
+    embeddings_service.embed_query.assert_not_called()
+    chroma_manager.query_documents.assert_not_called()
+
+
+def test_retrieve_normalizes_query_before_embedding() -> None:
+    """Retrieval should strip surrounding whitespace from the query."""
+
+    embeddings_service = Mock()
+    embeddings_service.embed_query.return_value = [0.1, 0.2]
+
+    chroma_manager = Mock()
+    chroma_manager.get_knowledge_collection.return_value = Mock()
+    chroma_manager.query_documents.return_value = {
+        "ids": [["doc-1"]],
+        "documents": [["Python example"]],
+        "metadatas": [[
+            {
+                "source": "test",
+                "origin": "knowledge_base",
+                "content_type": "code",
+                "language": "python",
+                "framework": "none",
+                "session_id": "global",
+                "created_at": "2026-08-08T00:00:00Z",
+                "chunk_index": 0,
+            }
+        ]],
+        "distances": [[0.1]],
+    }
+
+    settings = Mock()
+    settings.retrieval_top_k = 3
+
+    service = RagRetrieverService(
+        settings=settings,
+        chroma_manager=chroma_manager,
+        embeddings_service=embeddings_service,
+    )
+
+    result = service.retrieve(
+        "   Write a Python function.   "
+    )
+
+    assert result.query == "Write a Python function."
+
+    embeddings_service.embed_query.assert_called_once_with(
+        "Write a Python function."
+    )

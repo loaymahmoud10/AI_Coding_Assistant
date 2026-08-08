@@ -61,7 +61,9 @@ def main() -> None:
     render_configuration_status()
 
     st.title("AI Coding Assistant")
-    st.caption("Ask programming questions or paste code to explain.")
+    st.caption(
+        "Ask programming questions or paste code to explain."
+    )
 
     render_messages()
 
@@ -96,8 +98,10 @@ def main() -> None:
 
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):
-                assistant_message = assistant_service.process_message(
-                    user_message
+                assistant_message = (
+                    assistant_service.process_message(
+                        user_message
+                    )
                 )
 
             st.markdown(assistant_message.content)
@@ -110,7 +114,9 @@ def main() -> None:
         )
 
     except Exception as exc:
-        error_message = f"Unable to process your request: {exc}"
+        error_message = (
+            f"Unable to process your request: {exc}"
+        )
 
         with st.chat_message("assistant"):
             st.error(error_message)

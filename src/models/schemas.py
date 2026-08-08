@@ -28,17 +28,20 @@ class RelevanceDecision(str, Enum):
     NOT_RELEVANT = "not_relevant"
 
 
+class ExecutionStatus(str, Enum):
+    """Possible outcomes of generated-code execution."""
+
+    SUCCESS = "success"
+    RUNTIME_ERROR = "runtime_error"
+    MISSING_DEPENDENCY = "missing_dependency"
+    TIMEOUT = "timeout"
+
+
 class RelevanceResult(BaseModel):
     """Validated result returned by the relevance evaluator."""
-    
+
     decision: RelevanceDecision
 
-class GenerationResult(BaseModel):
-    """Result returned by the generation pipeline."""
-
-    response: str
-    awaiting_feedback: bool = False
-    
 
 class ChromaMetadata(BaseModel):
     """Standard metadata schema required for every Chroma document."""
@@ -67,7 +70,9 @@ class RetrievalResult(BaseModel):
     """A normalized retrieval response for one user query."""
 
     query: str
-    documents: list[RetrievedDocument] = Field(default_factory=list)
+    documents: list[RetrievedDocument] = Field(
+        default_factory=list
+    )
 
 
 class ChatMessage(BaseModel):
@@ -80,27 +85,41 @@ class ChatMessage(BaseModel):
 
 
 class ExecutionResult(BaseModel):
-    """Structured result returned by the later code-execution service."""
+    """Structured result returned by the code execution service."""
 
     stdout: str
     stderr: str
     exit_code: int
     execution_time_seconds: float = Field(ge=0)
+    status: ExecutionStatus = ExecutionStatus.SUCCESS
+
+
+class GenerationResult(BaseModel):
+    """Structured result returned by the generation pipeline."""
+
+    response: str
+    execution: ExecutionResult | None = None
+    awaiting_feedback: bool = False
 
 
 class MemoryRetrievalResult(BaseModel):
     """A normalized retrieval response for conversation memory."""
 
     query: str
-    messages: list[ChatMessage] = Field(default_factory=list)
-    
+    messages: list[ChatMessage] = Field(
+        default_factory=list
+    )
+
+
 class IntentResult(BaseModel):
     """Validated result returned by the intent classifier."""
 
     intent: Intent
-    
+
+
 class AssistantResponse(BaseModel):
     """Normalized response returned by the assistant router."""
 
     content: str
+    execution: ExecutionResult | None = None
     awaiting_feedback: bool = False

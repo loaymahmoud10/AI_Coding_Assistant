@@ -6,6 +6,7 @@ from src.models.schemas import (
     AssistantResponse,
     ChatMessage,
     ConversationState,
+    ExecutionResult,
     Intent,
     MemoryRetrievalResult,
 )
@@ -265,5 +266,155 @@ def test_process_message_learns_feedback_and_resets_state() -> None:
         "session-789",
     )
 
-    intent_classifier.classify.assert_not_called()
     router.route.assert_not_called()
+    
+def test_process_message_allows_new_request_while_awaiting_feedback() -> None:
+    """A new programming request should not be mistaken for feedback."""
+
+    memory_service = Mock()
+    memory_service.retrieve_context.return_value = MemoryRetrievalResult(
+        query="Write Python code that raises a ValueError.",
+        messages=[],
+    )
+
+    intent_classifier = Mock()
+    intent_classifier.classify.return_value = Intent.GENERATE
+
+    router = Mock()
+    router.route.return_value = AssistantResponse(
+        content='raise ValueError("test error")',
+        awaiting_feedback=False,
+    )
+
+    feedback_service = Mock()
+
+    conversation_state = Mock()
+    conversation_state.get_state.return_value = (
+        ConversationState.AWAITING_FEEDBACK
+    )
+
+    service = AssistantService(
+        memory_service=memory_service,
+        intent_classifier=intent_classifier,
+        router=router,
+        feedback_service=feedback_service,
+        conversation_state=conversation_state,
+    )
+
+    user_message = ChatMessage(
+        role="user",
+        content='Write Python code that raises a ValueError with the message "test error".',
+        session_id="session-789",
+        created_at="2026-08-08T05:12:00Z",
+    )
+
+    result = service.process_message(user_message)
+
+    assert result.content == 'raise ValueError("test error")'
+
+    feedback_service.learn_solution.assert_not_called()
+
+    intent_classifier.classify.assert_called_once_with(
+        'Write Python code that raises a ValueError with the message "test error".'
+    )
+
+    router.route.assert_called_once_with(
+        intent=Intent.GENERATE,
+        user_message=(
+            'Write Python code that raises a ValueError with the message '
+            '"test error".'
+        ),
+        context="No relevant conversation memory was found.",
+    )
+
+def test_process_message_includes_execution_output() -> None:
+    """Execution stdout should be included in the assistant response."""
+
+    memory_service = Mock()
+    memory_service.retrieve_context.return_value = MemoryRetrievalResult(
+        query="Write code that prints Hello.",
+        messages=[],
+    )
+
+    intent_classifier = Mock()
+    intent_classifier.classify.return_value = Intent.GENERATE
+
+    router = Mock()
+    router.route.return_value = AssistantResponse(
+        content='print("Hello")',
+        execution=ExecutionResult(
+            stdout="Hello\n",
+            stderr="",
+            exit_code=0,
+            execution_time_seconds=0.02,
+        ),
+        awaiting_feedback=False,
+    )
+
+    service = AssistantService(
+        memory_service=memory_service,
+        intent_classifier=intent_classifier,
+        router=router,
+    )
+
+    user_message = ChatMessage(
+        role="user",
+        content="Write code that prints Hello.",
+        session_id="session-execution",
+        created_at="2026-08-08T05:10:00Z",
+    )
+
+    result = service.process_message(user_message)
+
+    assert 'print("Hello")' in result.content
+    assert "### Execution Result" in result.content
+    assert "Hello" in result.content
+    assert "Exit code" in result.content
+    assert "0" in result.content
+    assert "Execution time" in result.content
+
+
+def test_process_message_includes_execution_error() -> None:
+    """Execution stderr should be included when generated code fails."""
+
+    memory_service = Mock()
+    memory_service.retrieve_context.return_value = MemoryRetrievalResult(
+        query="Write code with an error.",
+        messages=[],
+    )
+
+    intent_classifier = Mock()
+    intent_classifier.classify.return_value = Intent.GENERATE
+
+    router = Mock()
+    router.route.return_value = AssistantResponse(
+        content='raise ValueError("bad input")',
+        execution=ExecutionResult(
+            stdout="",
+            stderr='ValueError: bad input\n',
+            exit_code=1,
+            execution_time_seconds=0.03,
+        ),
+        awaiting_feedback=False,
+    )
+
+    service = AssistantService(
+        memory_service=memory_service,
+        intent_classifier=intent_classifier,
+        router=router,
+    )
+
+    user_message = ChatMessage(
+        role="user",
+        content="Write code with an error.",
+        session_id="session-error",
+        created_at="2026-08-08T05:11:00Z",
+    )
+
+    result = service.process_message(user_message)
+
+    assert 'raise ValueError("bad input")' in result.content
+    assert "### Execution Result" in result.content
+    assert "ValueError: bad input" in result.content
+    assert "Exit code" in result.content
+    assert "1" in result.content

@@ -6,7 +6,11 @@ import pytest
 
 from src.models.schemas import AssistantResponse, GenerationResult, Intent
 from src.services.router import AssistantRouter
-
+from src.models.schemas import (
+    ExecutionResult,
+    GenerationResult,
+    Intent,
+)
 
 def test_explain_routes_to_code_explainer() -> None:
     """EXPLAIN requests must be sent to the code explainer."""
@@ -161,3 +165,38 @@ def test_router_rejects_unsupported_intent() -> None:
             intent="unsupported",  # type: ignore[arg-type]
             user_message="Do something.",
         )
+
+def test_router_passes_execution_result() -> None:
+    """Generation execution results must be preserved by the router."""
+
+    generation_pipeline = Mock()
+
+    execution = ExecutionResult(
+        stdout="Hello\n",
+        stderr="",
+        exit_code=0,
+        execution_time_seconds=0.02,
+    )
+
+    generation_pipeline.generate.return_value = GenerationResult(
+        response="print('Hello')",
+        execution=execution,
+        awaiting_feedback=False,
+    )
+
+    router = AssistantRouter(
+        generation_pipeline=generation_pipeline,
+    )
+
+    result = router.route(
+        intent=Intent.GENERATE,
+        user_message="Write code that prints Hello.",
+    )
+
+    assert result.content == "print('Hello')"
+    assert result.execution == execution
+    assert result.awaiting_feedback is False
+
+    generation_pipeline.generate.assert_called_once_with(
+        user_message="Write code that prints Hello.",
+    )
