@@ -35,7 +35,11 @@ class FakeClient:
         self.collections: dict[str, FakeCollection] = {}
         self.is_closed = False
 
-    def get_or_create_collection(self, name: str, **_: Any) -> FakeCollection:
+    def get_or_create_collection(
+        self,
+        name: str,
+        **_: Any,
+    ) -> FakeCollection:
         """Return one stable fake collection per collection name."""
         return self.collections.setdefault(name, FakeCollection())
 
@@ -87,7 +91,9 @@ def test_add_documents_validates_lengths_before_calling_collection(
     assert collection.add_arguments is None
 
 
-def test_query_documents_passes_external_embedding_and_top_k(tmp_path: Path) -> None:
+def test_query_documents_passes_external_embedding_and_top_k(
+    tmp_path: Path,
+) -> None:
     """The manager must pass the caller-provided vector into Chroma unchanged."""
     manager = ChromaManager(Settings(chroma_path=tmp_path))
     collection = FakeCollection()
@@ -99,6 +105,48 @@ def test_query_documents_passes_external_embedding_and_top_k(tmp_path: Path) -> 
     )
 
     assert result == {"documents": [["matching document"]]}
+    assert collection.query_arguments == {
+        "query_embeddings": [[0.1, 0.2]],
+        "n_results": 3,
+        "include": ["documents", "metadatas", "distances"],
+    }
+
+
+def test_query_documents_passes_metadata_filter(
+    tmp_path: Path,
+) -> None:
+    """The manager must pass an optional metadata filter into Chroma."""
+    manager = ChromaManager(Settings(chroma_path=tmp_path))
+    collection = FakeCollection()
+
+    manager.query_documents(
+        collection=collection,  # type: ignore[arg-type]
+        query_embedding=[0.1, 0.2],
+        top_k=3,
+        where={"session_id": "session-123"},
+    )
+
+    assert collection.query_arguments == {
+        "query_embeddings": [[0.1, 0.2]],
+        "n_results": 3,
+        "include": ["documents", "metadatas", "distances"],
+        "where": {"session_id": "session-123"},
+    }
+
+
+def test_query_documents_omits_metadata_filter_when_not_provided(
+    tmp_path: Path,
+) -> None:
+    """The manager must not add a filter when none is requested."""
+    manager = ChromaManager(Settings(chroma_path=tmp_path))
+    collection = FakeCollection()
+
+    manager.query_documents(
+        collection=collection,  # type: ignore[arg-type]
+        query_embedding=[0.1, 0.2],
+        top_k=3,
+    )
+
     assert collection.query_arguments == {
         "query_embeddings": [[0.1, 0.2]],
         "n_results": 3,

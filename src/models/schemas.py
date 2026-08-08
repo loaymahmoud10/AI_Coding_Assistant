@@ -39,6 +39,7 @@ class ChromaMetadata(BaseModel):
     session_id: str
     created_at: str
     chunk_index: int = Field(ge=0)
+    role: str | None = None
 
 
 class RetrievedDocument(BaseModel):
@@ -73,3 +74,10 @@ class ExecutionResult(BaseModel):
     stderr: str
     exit_code: int
     execution_time_seconds: float = Field(ge=0)
+
+
+class MemoryRetrievalResult(BaseModel):
+    """A normalized retrieval response for conversation memory."""
+
+    query: str
+    messages: list[ChatMessage] = Field(default_factory=list)

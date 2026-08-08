@@ -22,6 +22,7 @@ def create_chroma_metadata(
     framework: str = "unknown",
     session_id: str = "global",
     chunk_index: int = 0,
+    role: str | None = None,
 ) -> dict[str, str | int]:
     """Create the standard metadata dictionary required for Chroma records."""
     metadata = ChromaMetadata(
@@ -33,8 +34,9 @@ def create_chroma_metadata(
         session_id=session_id,
         created_at=utc_timestamp(),
         chunk_index=chunk_index,
+        role=role,
     )
-    return metadata.model_dump()
+    return metadata.model_dump(exclude_none=True)
 
 
 def format_code_block(code: str, language: str = "python") -> str:

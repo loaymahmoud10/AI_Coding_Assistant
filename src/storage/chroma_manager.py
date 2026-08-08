@@ -57,8 +57,10 @@ class ChromaManager:
         record_count = len(documents)
         if record_count == 0:
             raise ValueError("At least one document is required for Chroma ingestion.")
+
         if not all(
-            len(records) == record_count for records in (ids, embeddings, metadatas)
+            len(records) == record_count
+            for records in (ids, embeddings, metadatas)
         ):
             raise ValueError(
                 "IDs, documents, embeddings, and metadatas must have equal lengths."
@@ -77,24 +79,32 @@ class ChromaManager:
         collection: Collection,
         query_embedding: Sequence[float],
         top_k: int,
+        where: dict[str, str] | None = None,
     ) -> QueryResult:
         """Query a managed collection using an externally generated embedding."""
         if top_k <= 0:
             raise ValueError("top_k must be greater than zero.")
+
         if not query_embedding:
             raise ValueError("A query embedding is required.")
 
-        return collection.query(
-            query_embeddings=[list(query_embedding)],
-            n_results=top_k,
-            include=["documents", "metadatas", "distances"],
-        )
+        query_kwargs = {
+            "query_embeddings": [list(query_embedding)],
+            "n_results": top_k,
+            "include": ["documents", "metadatas", "distances"],
+        }
+
+        if where is not None:
+            query_kwargs["where"] = where
+
+        return collection.query(**query_kwargs)
 
     def close(self) -> None:
         """Release Chroma resources, including persistent SQLite file handles."""
         if self._client is not None:
             self._client.close()
             self._client = None
+
         self._knowledge_collection = None
         self._memory_collection = None
 
@@ -106,4 +116,5 @@ class ChromaManager:
                 Client,
                 chromadb.PersistentClient(path=str(self._settings.chroma_path)),
             )
+
         return self._client
