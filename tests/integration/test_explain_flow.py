@@ -233,10 +233,22 @@ def test_generate_request_extracts_and_executes_python_code() -> None:
 
     relevance_evaluator.evaluate.assert_called_once_with(
         user_message=user_message,
-        retrieved_context="Python programming example.",
+         retrieved_context=(
+            "[Source 1]\n"
+            "File: test\n"
+            "Chunk: 0\n"
+            "Content:\n"
+            "Python programming example."
+        ),
     )
 
     code_generator.generate.assert_called_once_with(
         user_message=user_message,
-        context="Python programming example.",
+        context=(
+            "[Source 1]\n"
+            "File: test\n"
+            "Chunk: 0\n"
+            "Content:\n"
+            "Python programming example."
+        ),
     )

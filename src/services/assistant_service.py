@@ -89,6 +89,7 @@ class AssistantService:
         assistant_message = self._create_assistant_message(
             message,
             response_content,
+            sources=result.sources,
         )
 
         self._memory_service.save_turn(assistant_message)
@@ -177,6 +178,7 @@ class AssistantService:
     def _create_assistant_message(
         user_message: ChatMessage,
         response: str,
+        sources: list | None = None,
     ) -> ChatMessage:
         """Create an assistant conversation message."""
 
@@ -185,6 +187,7 @@ class AssistantService:
             content=response,
             session_id=user_message.session_id,
             created_at=utc_timestamp(),
+            sources=sources or [],
         )
 
     @staticmethod

@@ -23,10 +23,14 @@ class RelevanceEvaluatorService:
         """Evaluate whether retrieved context is relevant to the request."""
 
         if not user_message.strip():
-            raise ValueError("A non-empty user message is required.")
+            raise ValueError(
+                "A non-empty user message is required."
+            )
 
         if not retrieved_context.strip():
-            raise ValueError("Retrieved context is required.")
+            raise ValueError(
+                "Retrieved context is required."
+            )
 
         messages = RELEVANCE_EVALUATOR_PROMPT.format_messages(
             user_message=user_message,

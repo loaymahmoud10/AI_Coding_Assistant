@@ -44,6 +44,26 @@ class ChromaManager:
             )
         return self._memory_collection
 
+    def reset_knowledge_collection(self) -> None:
+        """Delete and recreate the programming knowledge collection."""
+
+        collection_name = self._settings.knowledge_collection_name
+
+        try:
+            self._get_client().delete_collection(
+                name=collection_name
+            )
+        except Exception:
+            # The collection may not exist yet.
+            pass
+
+        self._knowledge_collection = (
+            self._get_client().get_or_create_collection(
+                name=collection_name,
+                embedding_function=None,
+            )
+        )
+    
     def add_documents(
         self,
         *,
@@ -72,6 +92,24 @@ class ChromaManager:
             embeddings=[list(embedding) for embedding in embeddings],
             metadatas=list(metadatas),
         )
+        
+    def get_existing_ids(
+        self,
+        *,
+        collection: Collection,
+        ids: Sequence[str],
+    ) -> list[str]:
+        """Return IDs that already exist in a Chroma collection."""
+
+        if not ids:
+            return []
+
+        result = collection.get(
+            ids=list(ids),
+            include=[],
+        )
+
+        return list(result.get("ids", []))
 
     def query_documents(
         self,

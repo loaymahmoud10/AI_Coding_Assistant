@@ -6,7 +6,6 @@ import pytest
 
 from src.services.rag_ingest import RagIngestService
 
-
 def _create_service(
     *,
     chunk_size: int = 100,
@@ -170,3 +169,89 @@ def test_ingest_text_embeds_and_stores_chunks() -> None:
     assert metadata["framework"] == "none"
     assert metadata["session_id"] == "global"
     assert metadata["chunk_index"] == 0
+
+def test_ingest_pdf_extracts_and_ingests_text(
+    tmp_path,
+) -> None:
+    """PDF text should be extracted and passed to the ingestion pipeline."""
+
+    settings = Mock()
+    settings.chunk_size = 100
+    settings.chunk_overlap = 20
+
+    chroma_manager = Mock()
+    embeddings_service = Mock()
+    pdf_service = Mock()
+
+    embeddings_service.embed_documents.return_value = [
+        [0.1, 0.2],
+    ]
+
+    pdf_service.extract_text.return_value = (
+        "Python programming example."
+    )
+
+    service = RagIngestService(
+        settings=settings,
+        chroma_manager=chroma_manager,
+        embeddings_service=embeddings_service,
+        pdf_service=pdf_service,
+    )
+
+    pdf_path = tmp_path / "python_guide.pdf"
+    pdf_path.write_bytes(b"fake pdf")
+
+    result = service.ingest_pdf(
+        pdf_path,
+        language="python",
+        framework="none",
+    )
+
+    assert result == 1
+
+    pdf_service.extract_text.assert_called_once_with(
+        pdf_path
+    )
+
+    embeddings_service.embed_documents.assert_called_once_with(
+        ["Python programming example."]
+    )
+
+    chroma_manager.add_documents.assert_called_once()
+
+
+def test_ingest_pdf_propagates_extraction_error(
+    tmp_path,
+) -> None:
+    """PDF extraction failures should not be silently ignored."""
+
+    settings = Mock()
+    settings.chunk_size = 100
+    settings.chunk_overlap = 20
+
+    chroma_manager = Mock()
+    embeddings_service = Mock()
+    pdf_service = Mock()
+
+    pdf_service.extract_text.side_effect = ValueError(
+        "No readable text could be extracted from the PDF."
+    )
+
+    service = RagIngestService(
+        settings=settings,
+        chroma_manager=chroma_manager,
+        embeddings_service=embeddings_service,
+        pdf_service=pdf_service,
+    )
+
+    pdf_path = tmp_path / "empty.pdf"
+    pdf_path.write_bytes(b"fake pdf")
+
+    with pytest.raises(
+        ValueError,
+        match="No readable text could be extracted from the PDF.",
+    ):
+        service.ingest_pdf(pdf_path)
+
+    embeddings_service.embed_documents.assert_not_called()
+    chroma_manager.add_documents.assert_not_called()

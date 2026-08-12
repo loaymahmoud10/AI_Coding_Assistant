@@ -65,6 +65,12 @@ class RetrievedDocument(BaseModel):
     metadata: ChromaMetadata
     distance: float | None = None
 
+class SourceReference(BaseModel):
+    """Reference to a document used by the RAG pipeline."""
+
+    source: str
+    chunk_index: int
+    distance: float | None = None
 
 class RetrievalResult(BaseModel):
     """A normalized retrieval response for one user query."""
@@ -82,6 +88,9 @@ class ChatMessage(BaseModel):
     content: str
     session_id: str
     created_at: str
+    sources: list[SourceReference] = Field(
+        default_factory=list
+    )
 
 
 class ExecutionResult(BaseModel):
@@ -100,7 +109,13 @@ class GenerationResult(BaseModel):
     response: str
     execution: ExecutionResult | None = None
     awaiting_feedback: bool = False
-
+    sources: list[SourceReference] = Field(
+        default_factory=list
+    )
+    repair_attempts: int = Field(
+        default=0,
+        ge=0,
+    )
 
 class MemoryRetrievalResult(BaseModel):
     """A normalized retrieval response for conversation memory."""
@@ -123,3 +138,10 @@ class AssistantResponse(BaseModel):
     content: str
     execution: ExecutionResult | None = None
     awaiting_feedback: bool = False
+    sources: list[SourceReference] = Field(
+        default_factory=list
+    )
+    repair_attempts: int = Field(
+        default=0,
+        ge=0,
+    )

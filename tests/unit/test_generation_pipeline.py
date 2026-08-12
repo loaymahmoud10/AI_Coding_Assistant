@@ -7,10 +7,12 @@ import pytest
 from src.models.schemas import (
     ChromaMetadata,
     ExecutionResult,
+    ExecutionStatus,
     RelevanceDecision,
     RetrievedDocument,
     RetrievalResult,
 )
+
 from src.services.code_extractor import ExtractedCode
 from src.services.generation_pipeline import GenerationPipelineService
 
@@ -98,12 +100,25 @@ def test_relevant_context_reaches_code_generator() -> None:
 
     relevance_evaluator.evaluate.assert_called_once_with(
         user_message="Write a FastAPI endpoint.",
-        retrieved_context="FastAPI endpoint example.",
+        retrieved_context=(
+            "[Source 1]\n"
+            "File: test\n"
+            "Chunk: 0\n"
+            "Content:\n"
+            "FastAPI endpoint example."
+    ),
+            
     )
 
     code_generator.generate.assert_called_once_with(
         user_message="Write a FastAPI endpoint.",
-        context="FastAPI endpoint example.",
+        context=(
+            "[Source 1]\n"
+            "File: test\n"
+            "Chunk: 0\n"
+            "Content:\n"
+            "FastAPI endpoint example."
+        ),
     )
 
 
@@ -457,3 +472,171 @@ def test_non_python_generated_code_is_not_executed() -> None:
     assert "rust" in result.response
 
     code_executor.execute.assert_not_called()
+
+
+def test_generation_repairs_runtime_failure() -> None:
+    """A runtime failure should trigger automatic code repair."""
+
+    rag_retriever = Mock()
+
+    rag_retriever.retrieve.return_value = RetrievalResult(
+        query="Write a Python function.",
+        documents=[
+            _retrieved_document("Python function example.")
+        ],
+    )
+
+    relevance_evaluator = Mock()
+    relevance_evaluator.evaluate.return_value = (
+        RelevanceDecision.RELEVANT
+    )
+
+    code_generator = Mock()
+    code_generator.generate.return_value = (
+        "```python\n"
+        "print(undefined)\n"
+        "```"
+    )
+
+    code_extractor = Mock()
+    code_extractor.extract_with_language.side_effect = [
+        ExtractedCode(
+            code="print(undefined)",
+            language="python",
+        ),
+        ExtractedCode(
+            code="print('fixed')",
+            language="python",
+        ),
+    ]
+
+    code_executor = Mock()
+    code_executor.execute.side_effect = [
+        ExecutionResult(
+            stdout="",
+            stderr="NameError: name 'undefined' is not defined",
+            exit_code=1,
+            execution_time_seconds=0.01,
+            status=ExecutionStatus.RUNTIME_ERROR,
+        ),
+        ExecutionResult(
+            stdout="fixed\n",
+            stderr="",
+            exit_code=0,
+            execution_time_seconds=0.01,
+            status=ExecutionStatus.SUCCESS,
+        ),
+    ]
+
+    code_repair = Mock()
+    code_repair.repair.return_value = (
+        "```python\n"
+        "print('fixed')\n"
+        "```"
+    )
+
+    service = GenerationPipelineService(
+        rag_retriever=rag_retriever,
+        relevance_evaluator=relevance_evaluator,
+        code_generator=code_generator,
+        code_executor=code_executor,
+        code_extractor=code_extractor,
+        code_repair=code_repair,
+        max_repair_attempts=2,
+    )
+
+    result = service.generate(
+        "Write a Python function."
+    )
+
+    assert result.execution is not None
+    assert result.execution.status == ExecutionStatus.SUCCESS
+    assert result.execution.stdout == "fixed\n"
+    assert result.repair_attempts == 1
+
+
+    code_repair.repair.assert_called_once_with(
+        user_message="Write a Python function.",
+        code="print(undefined)",
+        error="NameError: name 'undefined' is not defined",
+        context=(
+            "[Source 1]\n"
+            "File: test\n"
+            "Chunk: 0\n"
+            "Content:\n"
+            "Python function example."
+        ),
+    )
+
+    assert code_executor.execute.call_count == 2
+
+
+def test_generation_stops_after_max_repair_attempts() -> None:
+    """The pipeline should stop after the configured repair limit."""
+
+    rag_retriever = Mock()
+
+    rag_retriever.retrieve.return_value = RetrievalResult(
+        query="Write Python code.",
+        documents=[
+            _retrieved_document("Python example.")
+        ],
+    )
+
+    relevance_evaluator = Mock()
+    relevance_evaluator.evaluate.return_value = (
+        RelevanceDecision.RELEVANT
+    )
+
+    code_generator = Mock()
+    code_generator.generate.return_value = (
+        "```python\n"
+        "print(broken)\n"
+        "```"
+    )
+
+    code_extractor = Mock()
+    code_extractor.extract_with_language.return_value = (
+        ExtractedCode(
+            code="print(broken)",
+            language="python",
+        )
+    )
+
+    code_executor = Mock()
+    code_executor.execute.return_value = ExecutionResult(
+        stdout="",
+        stderr="NameError: broken",
+        exit_code=1,
+        execution_time_seconds=0.01,
+        status=ExecutionStatus.RUNTIME_ERROR,
+    )
+
+    code_repair = Mock()
+    code_repair.repair.return_value = (
+        "```python\n"
+        "print(broken)\n"
+        "```"
+    )
+
+    service = GenerationPipelineService(
+        rag_retriever=rag_retriever,
+        relevance_evaluator=relevance_evaluator,
+        code_generator=code_generator,
+        code_executor=code_executor,
+        code_extractor=code_extractor,
+        code_repair=code_repair,
+        max_repair_attempts=2,
+    )
+
+    result = service.generate(
+        "Write Python code."
+    )
+
+    assert result.execution is not None
+    assert result.execution.status == ExecutionStatus.RUNTIME_ERROR
+    assert result.repair_attempts == 2
+
+
+    assert code_repair.repair.call_count == 2
+    assert code_executor.execute.call_count == 3
